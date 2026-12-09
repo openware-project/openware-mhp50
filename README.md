@@ -12,8 +12,8 @@ and the hardware work is in [docs/mhp50.md](docs/mhp50.md) (in Russian), and wha
 hardware. Its other firmware: [openware-ts1c](https://github.com/openware-project/openware-ts1c) for the TS1C
 cordless soldering station and its iron.
 
-**Status: early.** It runs on the author's plate. Use it at your own risk ([LICENSE](LICENSE)). The stock firmware
-can always be put back: the Miniware updater sits in a part of the flash this firmware never writes.
+The stock firmware can always be put back: the Miniware updater sits in a part of the flash this firmware never
+writes.
 
 ## How it differs from the stock firmware
 
