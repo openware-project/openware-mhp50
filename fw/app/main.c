@@ -1195,6 +1195,52 @@ static void put_step_of(char *p, unsigned row)
     put_int(put_str(p, "/"), (int32_t)n_step_rows);
 }
 
+/*
+ * Advisory power budget for a room-temperature plate: allow 0.2 W per degree above 25 C for heat loss
+ * and 15 W for warming the plate and board, rounded up to 5 W. Airflow and the load vary, so a profile
+ * may still start below this budget. Use the live contract with the configured PD cap applied.
+ */
+static uint32_t low_pd_power(int16_t target_dc, uint32_t *available)
+{
+    if (heater_source() != SOURCE_USB || sensed.m.cls != MODULE_PLATE || target_dc <= 0) {
+        return 0;
+    }
+
+    *available = heater_power_limit_w(MODULE_PLATE);
+    uint32_t rise_dc = target_dc > 250 ? (uint32_t)(target_dc - 250) : 0;
+    uint32_t recommended = 15u + 5u * ((rise_dc + 249u) / 250u);
+
+    return *available != 0 && *available < recommended ? recommended : 0;
+}
+
+static bool put_pd_warning(struct screen *s, int16_t target_dc)
+{
+    uint32_t available;
+    uint32_t recommended = low_pd_power(target_dc, &available);
+
+    if (recommended == 0) {
+        return false;
+    }
+
+    char *p = put_int(put_str(bar_msg, "Low PD: "), (int32_t)available);
+
+    put_str(put_int(put_str(p, "W, aim "), (int32_t)recommended), "W");
+    s->msg_color = LCD_YELLOW;
+    return true;
+}
+
+static void put_run_title(unsigned row)
+{
+    uint32_t available;
+    char *right = bar_title_right;
+
+    put_name(bar_title, run_name, SCREEN_BAR_CHARS);
+    if (setpoint_dc != PROFILE_SETPOINT_OFF && low_pd_power(prof_plan.heat_peak_dc, &available) != 0) {
+        right = put_str(right, "Low PD ");
+    }
+    put_step_of(right, row);
+}
+
 /* The module against the right edge of the title bar: a plate's own name, or which adapter is in the socket. */
 static void put_module(char *p)
 {
@@ -1220,7 +1266,7 @@ static void put_summary(void)
     put_span(put_str(p, ", "), (prof_plan.total_ms + 999u) / 1000u);
 }
 
-/* The message bar of a program standing: the red line of the last refusal, what stops a start, or the summary. */
+/* The message bar of a program standing: a refusal or blocker, the PD advisory, or the summary. */
 static void program_message(struct screen *s, const char *block)
 {
     const char *problem = program_block();
@@ -1232,7 +1278,7 @@ static void program_message(struct screen *s, const char *block)
         put_str(bar_msg, block);
     } else if (problem != 0) {
         put_str(bar_msg, problem);
-    } else {
+    } else if (!put_pd_warning(s, prof_plan.heat_peak_dc)) {
         put_summary();
     }
 }
@@ -1339,7 +1385,12 @@ static void build_screen(struct screen *s)
         } else if (block != 0) {
             put_str(bar_msg, block);
         } else {
-            put_whole_c(put_str(bar_msg, "Right heats to "), settings_get((uint8_t)(SETTING_PRESET_1 + pick_sel)));
+            int16_t target = settings_get((uint8_t)(SETTING_PRESET_1 + pick_sel));
+            int16_t max = max_dc();
+
+            if (!put_pd_warning(s, target > max ? max : target)) {
+                put_whole_c(put_str(bar_msg, "Right heats to "), target);
+            }
         }
         break;
     case SCREEN_PRESETS:
@@ -1355,12 +1406,17 @@ static void build_screen(struct screen *s)
             put_str(bar_msg, "Right keeps, left undoes");
         }
         break;
-    case SCREEN_MANUAL:
+    case SCREEN_MANUAL: {
+        uint32_t available;
+
         put_str(bar_title, "Manual heating");
         put_module(bar_title_right);
         show_power(s);
         s->can_start = can_start(prof_ok);
         if (running) {
+            if (low_pd_power(hold_dc, &available) != 0) {
+                put_str(bar_title_right, "Low PD");
+            }
             s->chart = chart_data();
             if (sensed.temp_dc > hold_dc + MANUAL_TOL_DC) {
                 put_whole_c(put_str(bar_msg, "Cooling to "), hold_dc);
@@ -1377,10 +1433,11 @@ static void build_screen(struct screen *s)
             s->msg_color = LCD_RED;
         } else if (block != 0) {
             put_str(bar_msg, block);
-        } else {
+        } else if (!put_pd_warning(s, hold_dc)) {
             put_str(bar_msg, "Ready to heat");
         }
         break;
+    }
     case SCREEN_SETTINGS:
         put_str(bar_title, "Settings");
         s->rows = settings_rows;
@@ -1406,8 +1463,7 @@ static void build_screen(struct screen *s)
             unsigned row = running_row();
 
             s->sel = (int8_t)row;
-            put_name(bar_title, run_name, SCREEN_BAR_CHARS);
-            put_step_of(bar_title_right, row);
+            put_run_title(row);
             run_message();
         } else {
             const struct disk_file *f = sel_file();
@@ -1419,8 +1475,7 @@ static void build_screen(struct screen *s)
         s->view = steps_view;
         break;
     case SCREEN_RUN:
-        put_name(bar_title, run_name, SCREEN_BAR_CHARS);
-        put_step_of(bar_title_right, running_row());
+        put_run_title(running_row());
         run_message();
         show_power(s);
         s->chart = chart_data();
@@ -1758,6 +1813,7 @@ int main(void)
                 pd_ma_seen = ma;
                 heater_forget_vin_peak();
                 heater_request_vin_sampling();
+                redraw_now = true;
             }
         }
         while (event != 0) {                        /* every press queued since the last pass, in its turn */

@@ -22,6 +22,7 @@
 struct plan {
     uint32_t total_ms;
     int16_t peak_dc;                    /* 0.1 C, the highest target of the steps; 0 when none has one */
+    int16_t heat_peak_dc;               /* 0.1 C, the highest heater setpoint; cooling waits do not count */
     uint8_t rows;                       /* G-code lines with a step on them, at most PROFILE_MAX_STEPS */
     uint16_t too_hot_line;              /* 0 when every step fits min_dc..max_dc */
     uint16_t too_long_line;             /* 0 when no step plans longer than a 32-bit count of milliseconds */

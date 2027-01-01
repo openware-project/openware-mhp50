@@ -272,12 +272,16 @@ def describe(info, port):
 
 
 def send_reset(scpi, to_loader):
-    """The plate resets as soon as it takes the command; what follows is waiting for it to come back."""
+    """Keep the port open briefly so the USB driver can deliver the reset before it is closed."""
     try:
         scpi.command("SYST:RES LOAD" if to_loader else "SYST:RES")
+        # A serial write can return before the USB transfer completes. Closing immediately can
+        # discard the reset command, leaving the same image running.
+        time.sleep(0.15)
     except Gone:
         pass
-    scpi.close()
+    finally:
+        scpi.close()
 
 
 def answering():
