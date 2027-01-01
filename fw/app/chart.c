@@ -53,6 +53,7 @@ void chart_plan_of(struct plan *out, const struct profile *p, int16_t start_dc, 
         hi = p->p106_dc;
     }
     out->peak_dc = 0;
+    out->heat_peak_dc = 0;
     out->rows = 0;
     out->too_hot_line = 0;
     out->too_long_line = 0;
@@ -78,6 +79,9 @@ void chart_plan_of(struct plan *out, const struct profile *p, int16_t start_dc, 
             }
             if (s->target_dc > out->peak_dc) {
                 out->peak_dc = s->target_dc;
+            }
+            if (s->kind != PROFILE_WAIT && s->target_dc > out->heat_peak_dc) {
+                out->heat_peak_dc = s->target_dc;
             }
             from = s->target_dc;
         }
